@@ -376,7 +376,7 @@ function initSetup() {
     const btn = e.target.closest('.stepper button');
     if (!btn) return;
     const inp = $(btn.dataset.for);
-    const d = Number(btn.dataset.d);
+    const d = btn.dataset.for === 'ratio' ? Math.sign(Number(btn.dataset.d)) * ratioStep() : Number(btn.dataset.d);
     let v = (parseFloat(inp.value) || 0) + d;
     if (inp.min !== '') v = Math.max(Number(inp.min), v);
     if (inp.max !== '') v = Math.min(Number(inp.max), v);
@@ -453,6 +453,8 @@ const CHIPS = [
   { id: 'temp', label: 'Temperature', kind: 'number', d: 1, unit: '°C', show: (v) => `${v} °C` },
   { id: 'filter', label: 'Paper', kind: 'paper' },
 ];
+// Ratio: bei Espresso in 0,1er-Schritten (z. B. 1:2,1), bei allen anderen Brewern ganze Schritte
+const ratioStep = () => ($('method').value === 'Espresso' ? 0.1 : 1);
 // Mahlgrad: Klicks (Standard, 1–100 in 1er-Schritten) oder Zahl (0–30 in 0,1er-Schritten).
 // Die Einheit wird mit jeder Brühung gespeichert; ältere Einträge ohne Einheit sind Klicks.
 const GRIND_UNITS = {
@@ -709,7 +711,7 @@ function initCard() {
     const step = e.target.closest('[data-step]');
     if (step) {
       const inp = $(c.id);
-      const d = c.id === 'grind' ? GRIND_UNITS[grindUnit()].d : c.d;
+      const d = c.id === 'grind' ? GRIND_UNITS[grindUnit()].d : c.id === 'ratio' ? ratioStep() : c.d;
       const cur = parseFloat(inp.value), dir = Number(step.dataset.step);
       // Leeres Feld: beim Mahlgrad mit dem kleinsten Wert beginnen
       if (isNaN(cur) && c.id === 'grind') { setField(c.id, GRIND_UNITS[grindUnit()].min); $('sheet-num').value = inp.value; fitNum(); return; }
