@@ -215,7 +215,6 @@ function updateNav() {
   if (nav.down) $('nav-down-label').textContent = nav.down.label;
   document.body.classList.toggle('has-nav-down', !!nav.down);
   document.body.classList.toggle('has-bottom-action', ['setup', 'timer', 'result', 'suggest'].includes(currentView));
-  document.body.classList.toggle('paper', ['setup', 'result', 'suggest'].includes(currentView));
 }
 
 // Während getippt wird, den fixierten Hauptknopf ausblenden: iOS verschiebt fixierte
