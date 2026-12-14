@@ -311,6 +311,7 @@
     .goals button { margin: 0; min-height: 40px; padding: 4px 6px; border-radius: 20px; font-size: var(--fs-s); line-height: 1.15; }
     .goals button.sel { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); }
     .sg-change { margin: 16px 0 8px; }
+    .time-hint { color: var(--accent); margin: 0; }
     .note-btn { width: 100%; display: block; margin: 20px 0 0; padding: 8px 0; }
     #note { margin-top: 8px; }
     #note { min-height: 88px; }
@@ -610,7 +611,9 @@
     <div class="bar"><h2 class="page-title">Result</h2></div>
     <p id="result-last" class="text-light" hidden>Ratings start at your last brew. Changed ratings are highlighted.</p>
     <form id="result-form" novalidate>
-      <div class="time-row"><label for="drawdown" class="h3">Total brew time</label>
+      <div class="time-row"><div><label for="drawdown" class="h3">Total brew time</label>
+      <!-- Hinweis, wenn die Brühzeit mehr als 10 % von der Rezeptzeit abweicht (Erklärung im Schritt "Next brew") -->
+      <p id="time-hint" class="caption time-hint" hidden></p></div>
       <!-- Eingabe als 3:30, 3.30, 3,30 oder 330; wird beim Verlassen zu m:ss -->
       <input id="drawdown" type="text" inputmode="decimal" placeholder="3:30" autocomplete="off"></div>
       <p id="err-drawdown" class="caption err" hidden>Please enter a time like 3:30.</p>

@@ -827,7 +827,7 @@ function markChanges() {
   msg.innerHTML = n === 0
     ? `<p class="text-light">${escapeHtml(lastBrewLine(refineParent))}</p>`
     : diff.map((d) => (d === sgLine
-      ? `<p class="chg">Suggested (${escapeHtml(goalLabel(pendingSuggestion.goal).toLowerCase())}): ${escapeHtml(d)}</p>`
+      ? `<p class="chg">Suggested (${escapeHtml(pendingSuggestion.reason === 'time' ? 'brew time' : goalLabel(pendingSuggestion.goal).toLowerCase())}): ${escapeHtml(d)}</p>`
       : `<p class="chg">${escapeHtml(d)}</p>`)).join('') +
       (n > 1 ? '<p class="caption err">Change only one variable per brew.</p>' : '');
 }
@@ -1402,6 +1402,7 @@ function prepareResult(sec) {
   $('result-form').reset();
   $('drawdown').value = fmtTime(sec);
   $('err-drawdown').hidden = true;
+  updateTimeHint();
   $('note').hidden = true;
   const last = refineParent && refineParent.result;
   for (const [name, max] of Object.entries(SCALES)) {
@@ -1444,6 +1445,7 @@ function initResult() {
     const sec = parseTime($('drawdown').value);
     if (sec != null) $('drawdown').value = fmtTime(sec);
     $('err-drawdown').hidden = sec != null;
+    updateTimeHint();
   });
   $('result-form').addEventListener('submit', (e) => {
     e.preventDefault();
@@ -1459,15 +1461,19 @@ function initResult() {
       note: $('note').value.trim(),
       goal: selectedGoal,
     };
+    const dev = timeDeviation(brew.result.drawdown, brew.targetTime);
+    if (dev != null) brew.result.timeDeviation = dev;
     // Vorschlag (nur bei einem Ziel außer "Happy as is"); angenommen wird er im nächsten Schritt
-    const sg = selectedGoal && selectedGoal !== 'happy' ? suggestFor(brew, refineParent) : null;
+    // Ohne Ziel zählt nur die Zeit (Zeit hat Vorrang); bei "Happy as is" nie ein Vorschlag
+    const timeIsOff = timeOff(brew.result.timeDeviation);
+    const sg = selectedGoal !== 'happy' && (selectedGoal || timeIsOff) ? suggestFor(brew, refineParent) : null;
     if (sg) brew.suggestion = { ...sg, accepted: false };
     const brews = loadBrews();
     brews.push(brew);
     try { saveBrews(brews); } catch { /* Speicher blockiert */ }
     const saved = brew;
     brew = null;
-    if (selectedGoal && selectedGoal !== 'happy') showSuggestion(saved);
+    if ((selectedGoal && selectedGoal !== 'happy') || timeIsOff) showSuggestion(saved);
     // Später: kurze Animation als Bestätigung
     else goHome();
   });
@@ -1513,9 +1519,38 @@ function fieldRange(field, s) {
   if (field === 'temp') return { min: 50, max: 100, d: 1 };
   return { min: 1, max: Infinity, d: s.method === 'Espresso' ? 0.1 : 1 };
 }
+// Brühzeit gegenüber der Rezeptzeit, als Anteil (−0,16 = 16 % kürzer); null ohne Rezeptzeit
+const TIME_TOLERANCE = 0.1;
+function timeDeviation(sec, target) {
+  if (sec == null || !target) return null;
+  return Math.round((sec - target) / target * 100) / 100;
+}
+const timeOff = (dev) => dev != null && Math.abs(dev) > TIME_TOLERANCE;
+function timeHintText(dev, target) {
+  return `${Math.round(Math.abs(dev) * 100)}% ${dev < 0 ? 'shorter' : 'longer'} than the recipe (${fmtTime(target)}).`;
+}
+// Erklärung: was die Abweichung bedeutet und was zu tun ist
+function timeMeaning(dev) {
+  return dev < 0
+    ? 'The water ran through too fast, so less flavour was extracted: often sour or thin.'
+    : 'The water ran through too slowly, so more was extracted: often bitter or dry.';
+}
+function timeExplain(dev) {
+  return `${timeMeaning(dev)} ${dev < 0 ? 'Grind finer to slow it down.' : 'Grind coarser to speed it up.'}`;
+}
+function updateTimeHint() {
+  const dev = brew ? timeDeviation(parseTime($('drawdown').value), brew.targetTime) : null;
+  $('time-hint').hidden = !timeOff(dev);
+  // Im Result nur kurz (passt in eine Zeile); die Erklärung steht im Schritt "Next brew"
+  if (timeOff(dev)) $('time-hint').textContent = timeHintText(dev, brew.targetTime);
+}
+
 function suggestFor(b, parent) {
   const s = b.setup, r = b.result;
   let order = movesFor(r.goal, r);
+  // Zeit hat Vorrang: weicht die Brühzeit mehr als 10 % ab, zuerst den Mahlgrad Richtung Rezeptzeit
+  const dev = timeDeviation(r.drawdown, b.targetTime);
+  const timeMove = timeOff(dev) ? (dev < 0 ? 'finer' : 'coarser') : null;
   // Dasselbe Ziel direkt nach einem angenommenen Vorschlag und Overall nicht gestiegen:
   // dann die 2. Wahl zuerst
   const ap = b.appliedSuggestion, ps = parent && parent.suggestion;
@@ -1523,6 +1558,7 @@ function suggestFor(b, parent) {
     const before = lastScaleValue(parent.result, 'overall');
     if (before != null && r.overall <= before) order = [...order].reverse();
   }
+  if (timeMove) order = [timeMove, ...order.filter((k) => k !== timeMove)];
   for (const key of order) {
     const m = MOVES[key];
     const g = fieldRange(m.field, s);
@@ -1530,7 +1566,7 @@ function suggestFor(b, parent) {
     if (isNaN(from)) continue;
     const to = Math.round((from + m.dir * g.d) * 100) / 100;
     if (to < g.min || to > g.max) continue;
-    return { goal: r.goal, field: m.field, move: key, from, to, ...(m.field === 'grind' ? { grindUnit: unitOf(s) } : {}) };
+    return { goal: r.goal, field: m.field, move: key, from, to, ...(key === timeMove ? { reason: 'time', timeDeviation: dev } : {}), ...(m.field === 'grind' ? { grindUnit: unitOf(s) } : {}) };
   }
   return null;
 }
@@ -1566,9 +1602,23 @@ let suggestBrewId = null;
 function showSuggestion(b) {
   const sg = b.suggestion;
   suggestBrewId = sg ? b.id : null;
-  $('sg-goal').textContent = `Goal: ${goalLabel(b.result.goal).toLowerCase()}.`;
+  const g = b.result.goal, dev = b.result.timeDeviation;
+  $('sg-goal').textContent = g ? `Goal: ${goalLabel(g).toLowerCase()}.` : 'No goal picked.';
+  // "Happy as is" mit abweichender Zeit: nur die Erklärung, kein Vorschlag
+  if (!sg && timeOff(dev) && (g === 'happy' || !g)) {
+    $('sg-change').textContent = timeHintText(dev, b.targetTime).replace(/^./, (c) => c.toUpperCase());
+    $('sg-why').textContent = `${timeMeaning(dev)} You like the taste, so nothing changes. If it starts tasting ${dev < 0 ? 'sour, grind finer' : 'bitter, grind coarser'}.`;
+    if (g !== 'happy') $('sg-why').textContent = `${timeExplain(dev)} The grind is at its limit, so there is no suggestion.`;
+    suggestBrewId = null;
+    $('btn-sg-apply').textContent = 'Done';
+    $('btn-sg-skip').hidden = true;
+    showView('suggest');
+    return;
+  }
   $('sg-change').textContent = sg ? suggestionText(sg) : 'No suggestion';
-  $('sg-why').textContent = sg ? MOVES[sg.move].why : 'Grind size, temperature and ratio are at their limits. Try changing the recipe.';
+  $('sg-why').textContent = sg ? (sg.reason === 'time'
+    ? `Your brew ran ${timeHintText(sg.timeDeviation, b.targetTime)} ${timeExplain(sg.timeDeviation)} Fix the time first, then tune the taste.`
+    : MOVES[sg.move].why) : 'Grind size, temperature and ratio are at their limits. Try changing the recipe.';
   $('btn-sg-apply').textContent = sg ? 'Apply next time' : 'Done';
   $('btn-sg-skip').hidden = !sg;
   showView('suggest');
@@ -1636,7 +1686,7 @@ function detailLines(b) {
     refined,
     setup: setupLines(s),
     result: [
-      `Total brew time: ${r.drawdown != null ? fmtTime(r.drawdown) : '–'}`,
+      `Total brew time: ${r.drawdown != null ? fmtTime(r.drawdown) : '–'}` + (timeOff(r.timeDeviation) ? ` (recipe ${fmtTime(b.targetTime)}, ${Math.round(Math.abs(r.timeDeviation) * 100)}% ${r.timeDeviation < 0 ? 'shorter' : 'longer'})` : ''),
       `Overall: ${fmtOverall(r)}`,
       `Acidity: ${v(r.acidity)}/5`,
       `Sweetness: ${v(r.sweetness)}/5`,
