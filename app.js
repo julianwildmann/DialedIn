@@ -173,7 +173,7 @@ function saveBrews(brews) {
 // unten geht weiter, nach oben wischen oder der Pfeil oben geht zurück.
 // Weiter geht es nur, wenn der Schritt fertig ist (z. B. Setup vollständig).
 // ---------------------------------------------------------------------------
-const VIEWS = ['home', 'setup', 'timer', 'result'];
+const VIEWS = ['home', 'setup', 'timer', 'result', 'suggest'];
 let currentView = 'home';
 
 function showView(name) {
@@ -214,7 +214,7 @@ function updateNav() {
   if (nav.up) $('nav-up-label').textContent = nav.up.label;
   if (nav.down) $('nav-down-label').textContent = nav.down.label;
   document.body.classList.toggle('has-nav-down', !!nav.down);
-  document.body.classList.toggle('has-bottom-action', ['setup', 'timer', 'result'].includes(currentView));
+  document.body.classList.toggle('has-bottom-action', ['setup', 'timer', 'result', 'suggest'].includes(currentView));
 }
 
 // Während getippt wird, den fixierten Hauptknopf ausblenden: iOS verschiebt fixierte
@@ -428,6 +428,7 @@ function initSetup() {
     if (refineParent) {
       brew.refinedFrom = { id: refineParent.id, name: refineParent.name, createdAt: refineParent.createdAt };
       brew.changes = diffSetup(refineParent.setup, brew.setup);
+      if (pendingSuggestion) brew.appliedSuggestion = { fromBrewId: refineParent.id, field: pendingSuggestion.field, to: pendingSuggestion.to, kept: suggestionActive() };
     }
     prepareTimer();
     showView('timer');
@@ -512,7 +513,7 @@ function renderCard() {
     const cls = ['chip', $(c.id).classList.contains('changed') ? 'changed' : ''].join(' ');
     const err = !setupErrors.has(c.id) ? '' : c.id === 'recipe' ? '<p class="caption err">No recipe for this brewer yet.</p>'
       : `<p class="caption err">Please set ${escapeHtml(c.label.toLowerCase())}.</p>`;
-    return `<div class="chip-wrap ${c.cls || ''}"><button type="button" class="${cls}" data-chip="${c.id}"><span class="cl">${escapeHtml(c.id === 'ratio' ? `Ratio · ${waterAmount() ?? '–'} g water` : c.label)}</span><span class="cv">${escapeHtml(v || (c.small ? '+' : c.kind === 'number' ? 'set' : '–'))}</span></button>${err}</div>`;
+    return `<div class="chip-wrap ${c.cls || ''}"><button type="button" class="${cls}" data-chip="${c.id}"><span class="cl">${escapeHtml((c.id === 'ratio' ? `Ratio · ${waterAmount() ?? '–'} g water` : c.label) + (pendingSuggestion && pendingSuggestion.field === c.id && suggestionActive() ? ' · suggested' : ''))}</span><span class="cv">${escapeHtml(v || (c.small ? '+' : c.kind === 'number' ? 'set' : '–'))}</span></button>${err}</div>`;
   };
   // Nur neu aufbauen, wenn sich etwas geändert hat: sonst geht ein Tap verloren,
   // wenn das Bohnen-Feld beim Antippen eines Chips den Fokus verliert.
@@ -820,9 +821,14 @@ function markChanges() {
   const n = diff.length;
   const msg = $('refine-changes');
   // Jede Änderung in einer eigenen Zeile; bei mehr als einer ein Hinweis im Stil der Fehlermeldungen
+  // Eingesetzter Vorschlag: eigene Zeile "Suggested (less sour): …" statt der normalen Änderungszeile
+  const sgOn = suggestionActive();
+  const sgLine = sgOn ? diffSetup(refineParent.setup, { ...refineParent.setup, [pendingSuggestion.field]: now[pendingSuggestion.field] })[0] : null;
   msg.innerHTML = n === 0
     ? `<p class="text-light">${escapeHtml(lastBrewLine(refineParent))}</p>`
-    : diff.map((d) => `<p class="chg">${escapeHtml(d)}</p>`).join('') +
+    : diff.map((d) => (d === sgLine
+      ? `<p class="chg">Suggested (${escapeHtml(goalLabel(pendingSuggestion.goal).toLowerCase())}): ${escapeHtml(d)}</p>`
+      : `<p class="chg">${escapeHtml(d)}</p>`)).join('') +
       (n > 1 ? '<p class="caption err">Change only one variable per brew.</p>' : '');
 }
 
@@ -845,6 +851,7 @@ const NEW_BREW_DEFAULTS = { grind: 1, temp: 93 };
 
 function startNew() {
   refineParent = null;
+  pendingSuggestion = null;
   fillRecipeOptions();
   $('grind').value = '';
   setGrindUnit('clicks');
@@ -881,6 +888,10 @@ function startRefine(id) {
   $('temp').value = s.temp;
   $('grind').value = s.grind;
   setGrindUnit(unitOf(s), false);
+  // Angenommenen Vorschlag direkt einsetzen (wird unten markiert)
+  const sg = parent.suggestion;
+  pendingSuggestion = sg && sg.accepted && SG_LABELS[sg.field] && (sg.field !== 'grind' || (sg.grindUnit || 'clicks') === unitOf(s)) ? sg : null;
+  if (pendingSuggestion) $(sg.field).value = sg.to;
   refreshPickers();
   setPicker('filter', s.filter);
   // Die Bohne bleibt beim Verfeinern fest: Protokolle gehören immer zu einer Bohne.
@@ -1400,6 +1411,7 @@ function prepareResult(sec) {
     markScale(name);
   }
   $('result-last').hidden = !last;
+  selectGoal(null);
 }
 
 // Beim Refine: Bewertung, die vom letzten Ergebnis abweicht, farbig markieren
@@ -1426,6 +1438,7 @@ function initResult() {
     }
   });
   initScales();
+  initGoals();
   // Brühzeit beim Verlassen des Felds auf m:ss bringen
   $('drawdown').addEventListener('blur', () => {
     const sec = parseTime($('drawdown').value);
@@ -1444,14 +1457,146 @@ function initResult() {
       overall: scaleValue('overall'),
       overallMax: 5,
       note: $('note').value.trim(),
+      goal: selectedGoal,
     };
+    // Vorschlag (nur bei einem Ziel außer "Happy as is"); angenommen wird er im nächsten Schritt
+    const sg = selectedGoal && selectedGoal !== 'happy' ? suggestFor(brew, refineParent) : null;
+    if (sg) brew.suggestion = { ...sg, accepted: false };
     const brews = loadBrews();
     brews.push(brew);
     try { saveBrews(brews); } catch { /* Speicher blockiert */ }
+    const saved = brew;
     brew = null;
+    if (selectedGoal && selectedGoal !== 'happy') showSuggestion(saved);
     // Später: kurze Animation als Bestätigung
+    else goHome();
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Vorschlag für die nächste Brühung: regelbasiert, genau eine Variable
+// (Grind size, Temperature oder Ratio), genau ein Stepper-Schritt.
+// ---------------------------------------------------------------------------
+const GOALS = [
+  { id: 'less-sour', label: 'Less sour' },
+  { id: 'less-bitter', label: 'Less bitter' },
+  { id: 'sweeter', label: 'Sweeter' },
+  { id: 'more-body', label: 'More body' },
+  { id: 'lighter-body', label: 'Lighter body' },
+  { id: 'happy', label: 'Happy as is' },
+];
+const goalLabel = (id) => (GOALS.find((g) => g.id === id) || {}).label || id;
+
+// Mögliche Änderungen: Feld und Richtung (+1/−1 Stepper-Schritt). Höhere Mahlgrad-Zahl = gröber.
+const MOVES = {
+  finer: { field: 'grind', dir: -1, word: 'finer', why: 'Sour often means under-extracted. A finer grind extracts more.' },
+  coarser: { field: 'grind', dir: 1, word: 'coarser', why: 'Bitter often means over-extracted. A coarser grind extracts less.' },
+  hotter: { field: 'temp', dir: 1, word: 'hotter', why: 'Hotter water extracts more and takes the edge off sourness.' },
+  cooler: { field: 'temp', dir: -1, word: 'cooler', why: 'Cooler water extracts less and softens bitterness.' },
+  stronger: { field: 'ratio', dir: -1, word: 'stronger', why: 'Less water per gram of coffee gives a heavier cup.' },
+  weaker: { field: 'ratio', dir: 1, word: 'lighter', why: 'More water per gram of coffee gives a lighter, cleaner cup.' },
+};
+// Ziel → Änderungen in Reihenfolge (1. Wahl, 2. Wahl). "Sweeter" folgt der stärkeren Fehlnote.
+function movesFor(goal, result) {
+  switch (goal) {
+    case 'less-sour': return ['finer', 'hotter'];
+    case 'less-bitter': return ['coarser', 'cooler'];
+    case 'sweeter': return (result.acidity ?? 0) >= (result.bitterness ?? 0) ? ['finer', 'hotter'] : ['coarser', 'cooler'];
+    case 'more-body': return ['stronger', 'finer'];
+    case 'lighter-body': return ['weaker', 'coarser'];
+    default: return [];
+  }
+}
+// Schrittweite und Grenzen wie bei den Steppern im Setup
+function fieldRange(field, s) {
+  if (field === 'grind') return GRIND_UNITS[unitOf(s)];
+  if (field === 'temp') return { min: 50, max: 100, d: 1 };
+  return { min: 1, max: Infinity, d: s.method === 'Espresso' ? 0.1 : 1 };
+}
+function suggestFor(b, parent) {
+  const s = b.setup, r = b.result;
+  let order = movesFor(r.goal, r);
+  // Dasselbe Ziel direkt nach einem angenommenen Vorschlag und Overall nicht gestiegen:
+  // dann die 2. Wahl zuerst
+  const ap = b.appliedSuggestion, ps = parent && parent.suggestion;
+  if (ap && ap.kept && ps && ps.goal === r.goal) {
+    const before = lastScaleValue(parent.result, 'overall');
+    if (before != null && r.overall <= before) order = [...order].reverse();
+  }
+  for (const key of order) {
+    const m = MOVES[key];
+    const g = fieldRange(m.field, s);
+    const from = parseFloat(s[m.field]);
+    if (isNaN(from)) continue;
+    const to = Math.round((from + m.dir * g.d) * 100) / 100;
+    if (to < g.min || to > g.max) continue;
+    return { goal: r.goal, field: m.field, move: key, from, to, ...(m.field === 'grind' ? { grindUnit: unitOf(s) } : {}) };
+  }
+  return null;
+}
+const SG_LABELS = { grind: 'Grind size', temp: 'Temperature', ratio: 'Ratio' };
+function fmtField(field, v, sg) {
+  if (field === 'grind') return fmtGrind(v, sg.grindUnit || 'clicks');
+  return field === 'ratio' ? `1:${v}` : `${v} °C`;
+}
+function suggestionText(sg) {
+  return `${SG_LABELS[sg.field]}: ${fmtField(sg.field, sg.from, sg)} → ${fmtField(sg.field, sg.to, sg)}`;
+}
+
+let selectedGoal = null;
+function selectGoal(id) {
+  selectedGoal = id;
+  for (const b of $('goals').children) {
+    const on = b.dataset.goal === id;
+    b.classList.toggle('sel', on);
+    b.setAttribute('aria-checked', on);
+  }
+}
+function initGoals() {
+  $('goals').innerHTML = GOALS.map((g) => `<button type="button" role="radio" data-goal="${g.id}">${escapeHtml(g.label)}</button>`).join('');
+  // Nochmal tippen hebt die Auswahl auf (Ziel ist optional)
+  $('goals').addEventListener('click', (e) => {
+    const b = e.target.closest('button');
+    if (b) selectGoal(selectedGoal === b.dataset.goal ? null : b.dataset.goal);
+  });
+}
+
+// Schritt "Next brew": Vorschlag zeigen; annehmen speichert accepted: true an der Brühung
+let suggestBrewId = null;
+function showSuggestion(b) {
+  const sg = b.suggestion;
+  suggestBrewId = sg ? b.id : null;
+  $('sg-goal').textContent = `Goal: ${goalLabel(b.result.goal).toLowerCase()}.`;
+  $('sg-change').textContent = sg ? suggestionText(sg) : 'No suggestion';
+  $('sg-why').textContent = sg ? MOVES[sg.move].why : 'Grind size, temperature and ratio are at their limits. Try changing the recipe.';
+  $('btn-sg-apply').textContent = sg ? 'Apply next time' : 'Done';
+  $('btn-sg-skip').hidden = !sg;
+  showView('suggest');
+}
+function initSuggest() {
+  $('btn-sg-apply').addEventListener('click', () => {
+    if (suggestBrewId) {
+      const brews = loadBrews();
+      const b = brews.find((x) => x.id === suggestBrewId);
+      if (b && b.suggestion) b.suggestion.accepted = true;
+      try { saveBrews(brews); } catch { /* Speicher blockiert */ }
+    }
+    suggestBrewId = null;
     goHome();
   });
+  $('btn-sg-skip').addEventListener('click', () => { suggestBrewId = null; goHome(); });
+}
+
+// Angenommener Vorschlag der letzten Brühung: beim nächsten Setup derselben Bohne eingesetzt.
+// Er gilt, solange Brewer, Rezept (und beim Mahlgrad die Einheit) gleich sind und der Wert steht.
+let pendingSuggestion = null;
+function suggestionActive() {
+  const p = pendingSuggestion;
+  if (!p || !refineParent) return false;
+  const now = formSetup(), s = refineParent.setup;
+  return now.method === s.method && now.recipeId === s.recipeId
+    && (p.field !== 'grind' || now.grindUnit === (p.grindUnit || 'clicks'))
+    && sameValue(now[p.field], String(p.to));
 }
 
 // ---------------------------------------------------------------------------
@@ -1498,6 +1643,9 @@ function detailLines(b) {
       `Bitterness: ${v(r.bitterness)}/5`,
       `Body: ${v(r.body)}/5`,
       `Notes: ${v(r.note)}`,
+      // Ziel und Vorschlag (nur bei neueren Brühungen mit Ziel)
+      ...(r.goal ? [`Goal: ${goalLabel(r.goal)}`] : []),
+      ...(b.suggestion ? [`Suggestion: ${suggestionText(b.suggestion)} (${b.suggestion.accepted ? 'applied' : 'not applied'})`] : []),
     ],
   };
 }
@@ -1590,6 +1738,7 @@ loadRecipes().then(({ recipes, errors }) => {
   initCard();
   initTimer();
   initResult();
+  initSuggest();
   setRecipesReady();
 }).catch((e) => {
   showLoadError([`Recipes could not be loaded: ${e.message}. Open the app via a web server (e.g. GitHub Pages), not as a local file.`]);
