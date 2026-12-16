@@ -296,11 +296,14 @@
     #result-last { margin: -12px 0 16px; }
     #view-result label { font-size: var(--fs-l); margin: 0 0 6px; }
     /* Brühzeit in einer Zeile mit dem Label */
-    .time-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 4px; }
+    .time-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 8px 0 16px; }
     .time-row label { margin: 0 !important; }
+    /* Zeit-Hinweis schwebt unter dem Label und nimmt keinen Platz ein: "Total brew time" bleibt stehen */
+    .time-row > div { position: relative; }
+    .time-row .time-hint { position: absolute; top: 100%; left: 0; white-space: nowrap; }
     /* Brühzeit ohne Rahmen: nur der Wert, antippen zum Ändern */
     #drawdown { width: 110px; flex: none; text-align: right; font-size: var(--fs-xl); font-weight: 800; min-height: 52px; margin: 0; padding: 0; border: 0; border-radius: 0; background: transparent; }
-    .srow { display: flex; align-items: center; gap: 10px; margin: 22px 0; }
+    .srow { display: flex; align-items: center; gap: 10px; margin: 10px 0; }
     .srow > label { width: 116px; flex: none; margin: 0 !important; }
     .srow > output { width: 58px; flex: none; text-align: right; font-size: var(--fs-xl); font-weight: 800; font-variant-numeric: tabular-nums; }
     .slider { flex: 1; min-width: 0; height: 48px; margin: 0; padding: 0; -webkit-appearance: none; appearance: none; background: transparent; border: 0; border-radius: 0; }
@@ -313,13 +316,13 @@
     .srow.changed .slider::-webkit-slider-thumb { background: var(--accent); }
     .srow.changed .slider::-moz-range-thumb { background: var(--accent); }
     /* Ziel-Chips: 3 pro Reihe, gewählter Chip gefüllt */
-    .goal-q { margin: 24px 0 8px; }
+    .goal-q { margin: 18px 0 14px; }
     .goals { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
     .goals button { margin: 0; min-height: 40px; padding: 4px 6px; border-radius: 20px; font-size: var(--fs-s); line-height: 1.15; }
     .goals button.sel { background: var(--primary-bg); border-color: var(--primary-bg); color: var(--primary-ink); }
     .sg-change { margin: 16px 0 8px; }
     .time-hint { color: var(--accent); margin: 0; }
-    .note-btn { width: 100%; display: block; margin: 20px 0 0; padding: 8px 0; }
+    .note-btn { width: 100%; display: block; margin: 8px 0 0; padding: 8px 0; }
     #note { margin-top: 8px; }
     #note { min-height: 88px; }
 
@@ -336,7 +339,7 @@
       .big { margin-top: 16px; }
       .bottom-action { padding-bottom: calc(24px + env(safe-area-inset-bottom)); }
       #view-setup, #view-timer, #view-result, #view-suggest { padding-bottom: 86px; }
-      .goal-q { margin: 4px 0 6px; }
+      .goal-q { margin: 4px 0 10px; }
       .goals button { min-height: 32px; }
       #view-result .note-btn { margin-top: 8px; }
       #view-timer:not([hidden]) { min-height: calc(100dvh - 48px); }
