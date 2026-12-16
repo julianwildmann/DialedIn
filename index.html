@@ -31,15 +31,8 @@
       --primary-ink: #fff;
       --radius-btn: 10px;      /* alle Buttons */
       --btn-h: 46px;           /* Höhe Primary/Secondary */
-      --paper-opacity: .3;     /* Stärke der Papiertextur (Setup/Result) */
     }
     html { background: var(--bg); }
-    /* Papiertextur (nur Setup und Result): feine, warme Körnung wie Filterpapier, damit die
-       Seiten weniger klinisch wirken. Liegt als fixierte Schicht über dem Inhalt, klickt nicht
-       mit, und bleibt unter Sheet und Modals. Inline-SVG, also auch offline. */
-    body.paper::after { content: ''; position: fixed; inset: 0; z-index: 9; pointer-events: none;
-      background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .4 0 0 0 0 .3 0 0 0 0 .2 1.6 0 0 0 -.6'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23g)'/%3E%3C/svg%3E");
-      opacity: var(--paper-opacity); }
     body { font-family: system-ui, -apple-system, sans-serif; margin: 0 auto; padding: 12px 16px; max-width: 520px; font-size: var(--fs-m); line-height: 1.35; color: var(--ink); -webkit-font-smoothing: antialiased; }
     p { margin: 0; }
     label, .lbl { display: block; margin: 8px 0 4px; font-size: var(--fs-s); }
